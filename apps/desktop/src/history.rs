@@ -77,6 +77,7 @@ mod tests {
             id: 0,
             device_id: "scale-simulator".to_string(),
             scale_date: scale_date.to_string(),
+            received_at: scale_date.to_string(),
             user_id: 1,
             weight_kg,
             resistance: 0,

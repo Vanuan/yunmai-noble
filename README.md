@@ -170,7 +170,7 @@ the URL is loopback and nothing is running, starts the packaged
 chosen suite driver and stops the others; the choice is remembered in
 `~/.config/yunmai-noble/desktop.json`. See
 [apps/desktop/README.md](apps/desktop/README.md) for requirements and the
-remaining SSE/trend work.
+remaining trend-range and simulator-control work.
 
 ## Debian packages
 

@@ -159,6 +159,7 @@ mod tests {
             id: weight_kg as i64,
             device_id: "scale".to_string(),
             scale_date: "2026-11-01T10:00:00.000Z".to_string(),
+            received_at: "2026-11-01T10:00:00.500Z".to_string(),
             user_id: 1,
             weight_kg,
             resistance: 0,

@@ -48,9 +48,9 @@
 
 1. Validate the default D-Bus driver with a real scale on Linux/NixOS.
 2. Add remaining node configuration (`HISTORIAN_URL`, name filter, UUIDs).
-3. Validate packet signatures and lengths; add the reconnect loop.
-4. Finish the desktop client (`apps/desktop`): SSE, trend chart, and simulator
-   controls.
+3. Add the reconnect loop in the node; packet length and checksum validation
+   are implemented.
+4. Finish the desktop client (`apps/desktop`): simulator controls.
 5. Add the remaining deployment artifacts from [DEPLOYMENT.md](DEPLOYMENT.md):
    Pi/Home Assistant, NixOS module, cloud ingest, and historian auth.
 6. Decide whether to package the native `noble` addon and HCI capabilities, or

@@ -81,13 +81,12 @@ that installs the service and the client together. See
   release artifacts into a source package for a series, and the release
   workflow attaches it. It ships prebuilt Bun and GPUI binaries, so it is
   PPA-only. See [packaging/ppa/README.md](../packaging/ppa/README.md).
-- 152 Bun tests, 19 Rust tests, and `tsc --noEmit`.
+- 177 Bun tests, 39 Rust tests, and `tsc --noEmit`.
 - `run.sh` builds the default D-Bus image, or the legacy noble image with
   `./run.sh noble`.
 
 ## Not implemented
 
-- SSE live readings and trend chart in the desktop client.
 - Packaging the native `noble` addon and HCI capabilities for the node-bindings
   driver; the default `.deb` omits them.
 - `dbus-sim`: the real `dbus` driver against a private mock BlueZ. Design in
@@ -110,8 +109,7 @@ that installs the service and the client together. See
 - `node-ble`/`dbus-next` report transitive npm audit findings.
 - The historian keeps a v0 adapter for older nodes; the fallback status page
   remains for installations without a built UI.
-- The desktop client polls every 2 s; SSE is next. It needs Wayland/X11, Vulkan,
-  and fontconfig.
+- The desktop client needs Wayland/X11, Vulkan, and fontconfig.
 - GPUI is pre-1.0 and consumed through the unofficial crates.io build, so minor
   API churn is expected.
 - SQLite is single-instance; cloud deployment will need Postgres.

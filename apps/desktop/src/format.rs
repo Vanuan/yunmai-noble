@@ -9,6 +9,11 @@ pub fn format_weight_range(min_kg: f64, max_kg: f64) -> String {
     format!("{min_kg:.2} – {max_kg:.2} kg")
 }
 
+/// Body fat arrives as percent × 100 (`0x08f2` is 22.9 %).
+pub fn format_body_fat(percent_x100: i64) -> String {
+    format!("{:.1}%", percent_x100 as f64 / 100.0)
+}
+
 pub fn format_timestamp(iso: &str) -> String {
     DateTime::parse_from_rfc3339(iso)
         .map(|time| {
@@ -41,6 +46,12 @@ mod tests {
     #[test]
     fn formats_weight_ranges_with_one_unit() {
         assert_eq!(format_weight_range(72.1, 72.45), "72.10 – 72.45 kg");
+    }
+
+    #[test]
+    fn formats_body_fat_from_hundredths_of_a_percent() {
+        assert_eq!(format_body_fat(2290), "22.9%");
+        assert_eq!(format_body_fat(0), "0.0%");
     }
 
     #[test]

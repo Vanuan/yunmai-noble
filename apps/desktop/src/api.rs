@@ -9,6 +9,7 @@ pub struct Measurement {
     pub id: i64,
     pub device_id: String,
     pub scale_date: String,
+    pub received_at: String,
     pub user_id: i64,
     pub weight_kg: f64,
     pub resistance: i64,

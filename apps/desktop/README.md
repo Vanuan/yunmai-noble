@@ -4,12 +4,13 @@ Native Rust desktop client for the historian API, built with
 [`gpui-unofficial`](https://crates.io/crates/gpui-unofficial) (the published
 build of Zed's GPUI).
 
-It polls the historian every two seconds and shows the latest measurement, a
+It polls the historian every two seconds for stored data and subscribes to the
+`/api/events` SSE relay for live weights. It shows the latest measurement, a
 weight trend chart, service/upstream status, and the five most recent readings.
 **View history** opens a paginated list of every stored reading and **Open
 historian** launches the web dashboard. A Settings dialog opened from the
-titlebar selects the active suite driver. Live SSE streaming and simulator
-controls are next.
+titlebar selects the active suite driver. The separate simulator app provides
+the virtual-scale controls.
 
 ## Trend chart
 
@@ -22,7 +23,9 @@ the chart.
 ## Latest reading
 
 The card shows the scale platform, then the reading's time, user, device, and
-firmware. When the driver has reported the advertised name, a **Model** field
+protocol version. While a weighing is in progress it shows the live weight from
+the `/api/events` stream and switches to the stored reading when the final frame
+arrives. When the driver has reported the advertised name, a **Model** field
 sits next to the device id, so a `scale-simulator` node is identifiable as, say,
 `YUNMAI-MINI`. Fat percentage and resistance only appear when the scale reports
 them; weight-only models send zeros, and showing `0` would imply a measurement
@@ -146,6 +149,7 @@ YUNMAI_HISTORIAN_URL=http://pi.local:3000 cargo run -p yunmai-noble-desktop
 - `src/app.rs` — dashboard and history views, custom titlebar, polling loop
 - `src/chart.rs` — weight trend chart geometry and canvas painting
 - `src/api.rs` — historian HTTP client and serde models
+- `src/events.rs` — SSE client and v1 event parsing
 - `src/format.rs` — weight/date formatting
 - `src/launcher.rs` — health probe and service autostart
 - `yunmai-noble.desktop` — desktop entry for packaging
@@ -157,6 +161,5 @@ on. It talks only to the historian; it never opens BLE or SQLite.
 
 ## Next
 
-- SSE live readings instead of polling
 - Trend ranges (week, month, all) on the chart
 - Simulator controls (the suite's `/api/suite/simulator`)

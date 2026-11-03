@@ -1,6 +1,7 @@
 mod api;
 mod app;
 mod chart;
+mod events;
 mod format;
 mod history;
 mod launcher;

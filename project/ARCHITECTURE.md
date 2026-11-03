@@ -34,7 +34,8 @@ flowchart LR
 
 The three external boundaries are BLE, persistence, and HTTP/HTML/API. The
 node-to-historian WebSocket contract, packet parsing, deduplication, and
-storage queries are internal.
+storage queries are internal. The scale's frame format is documented in
+[BLE_PROTOCOL.md](BLE_PROTOCOL.md).
 
 ## Boundaries
 
@@ -77,8 +78,9 @@ or ship it as a sidecar.
 
 `apps/desktop` is a Rust/GPUI client built on `gpui-unofficial`. It reads the
 historian's HTTP API (`/health`, `/api/measurements/latest`,
-`/api/measurements`, `/api/suite`, `/api/suite/settings`) and never touches BLE,
-SQLite, or the node WebSocket. The
+`/api/measurements`, `/api/suite`, `/api/suite/settings`) and subscribes to the
+`/api/events` SSE relay for live weights; it never touches BLE, SQLite, or the
+node WebSocket. The
 window uses client-side chrome (titlebar, close, drag, edge resize). A startup
 preflight probes `/health` and can start a packaged `yunmai-noble.service`
 system or user unit, or the dev suite, before opening. The titlebar Settings
@@ -87,8 +89,9 @@ driver, stops the others, and persists the choice in the user config. It also
 lists the server, database, bridge, and driver states from `/health`, and the
 effective TOML-backed settings with the config file they came from
 (`/api/suite/settings`). The
-desktop app is the control surface; the service is one suite process. It polls every two seconds;
-SSE live readings and a trend chart come next. A second GPUI binary,
+desktop app is the control surface; the service is one suite process. It polls
+stored data every two seconds and follows the SSE relay for live weights; the
+trend chart is implemented. A second GPUI binary,
 `apps/simulator`, is a virtual-scale control surface for the simulator driver.
 It uses the same `/api/suite/simulator` API as the web page and is launched from
 the Settings dialog; it never talks to D-Bus directly. Both apps render the

@@ -9,7 +9,10 @@ use gpui::{
 };
 
 use crate::api::{DriverStatus, HistorianClient, Measurement, SuiteSettings, SuiteState};
-use crate::format::{format_age, format_timestamp, format_weight, format_weight_range};
+use crate::events::{self, Event, LiveReading};
+use crate::format::{
+    format_age, format_body_fat, format_timestamp, format_weight, format_weight_range,
+};
 use crate::history::{HistoryGroup, group_consecutive};
 
 const BG: u32 = 0xfafaf9;
@@ -57,6 +60,8 @@ struct HistoryState {
 pub struct Dashboard {
     historian_url: String,
     snapshot: Option<crate::api::Snapshot>,
+    /// The in-progress weight from the historian's SSE relay.
+    live: Option<LiveReading>,
     error: Option<String>,
     last_updated: Option<SystemTime>,
     loading: bool,
@@ -77,6 +82,8 @@ pub struct Dashboard {
 impl Dashboard {
     pub fn new(historian_url: String, cx: &mut Context<Self>) -> Self {
         let poll_url = historian_url.clone();
+        let events_url = format!("{}/api/events", historian_url.trim_end_matches('/'));
+        let (events_tx, events_rx) = std::sync::mpsc::channel();
         let preferred_driver = load_preferred_driver();
         let driver_synced = preferred_driver.is_none();
 
@@ -122,9 +129,60 @@ impl Dashboard {
         })
         .detach();
 
+        // The historian relays the node WebSocket as SSE. A dedicated thread
+        // does the blocking read; the UI drains its events once per frame.
+        std::thread::Builder::new()
+            .name("historian-events".to_string())
+            .spawn(move || {
+                loop {
+                    if events::read_stream(&events_url, &events_tx).is_err() {
+                        // Reconnect below; the snapshot poll reports the error.
+                    }
+                    if events_tx.send(Event::Disconnected).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            })
+            .ok();
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                let mut changed = false;
+
+                loop {
+                    match events_rx.try_recv() {
+                        Ok(event) => {
+                            let alive = this
+                                .update(cx, |state, _| changed |= state.apply_event(event))
+                                .is_ok();
+                            if !alive {
+                                return;
+                            }
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
+                    }
+                }
+
+                if changed {
+                    let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
+                    if !alive {
+                        return;
+                    }
+                }
+
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+            }
+        })
+        .detach();
+
         Self {
             historian_url,
             snapshot: None,
+            live: None,
             error: None,
             last_updated: None,
             loading: true,
@@ -140,6 +198,44 @@ impl Dashboard {
             settings: None,
             settings_error: None,
             settings_loading: false,
+        }
+    }
+
+    /// Applies one frame from the historian's SSE relay. Returns whether the
+    /// dashboard needs a repaint.
+    fn apply_event(&mut self, event: Event) -> bool {
+        match event {
+            Event::Measuring(reading) => {
+                if self.live.as_ref() == Some(&reading) {
+                    return false;
+                }
+                self.live = Some(reading);
+                true
+            }
+
+            Event::Completed(measurement) => {
+                let mut changed = self.live.take().is_some();
+
+                if let Some(snapshot) = self.snapshot.as_mut() {
+                    let newer = snapshot
+                        .latest
+                        .as_ref()
+                        .map(|current| measurement.scale_date >= current.scale_date)
+                        .unwrap_or(true);
+
+                    if !measurement.historical && newer {
+                        snapshot.latest = Some(measurement);
+                        changed = true;
+                    }
+                }
+
+                if changed {
+                    self.last_updated = Some(SystemTime::now());
+                }
+                changed
+            }
+
+            Event::Disconnected => self.live.take().is_some(),
         }
     }
 
@@ -611,11 +707,11 @@ impl Dashboard {
                     format_timestamp(&device.last_seen_at)
                 ),
             };
-            let firmware = device
+            let protocol = device
                 .firmware_version
-                .map(|version| format!("fw {version}"))
-                .unwrap_or_else(|| "fw -".to_string());
-            rows.push(status_row("scale", detail, firmware, MUTED));
+                .map(|version| format!("proto 0x{version:02x}"))
+                .unwrap_or_else(|| "proto -".to_string());
+            rows.push(status_row("scale", detail, protocol, MUTED));
         }
 
         div().flex().flex_col().children(rows)
@@ -749,13 +845,20 @@ impl Dashboard {
             .snapshot
             .as_ref()
             .and_then(|snapshot| snapshot.latest.as_ref());
+        // A live reading wins until the completed frame replaces it.
+        let live = self.live.as_ref();
         let connected = self
             .snapshot
             .as_ref()
             .map(|snapshot| snapshot.health.upstream.connected)
             .unwrap_or(false);
-        let powered = latest.is_some();
-        let (status, tone) = if latest.is_none() {
+        let weight_kg = live
+            .map(|reading| reading.weight_kg)
+            .or_else(|| latest.map(|measurement| measurement.weight_kg));
+        let powered = weight_kg.is_some();
+        let (status, tone) = if live.is_some() {
+            ("weighing", AMBER)
+        } else if latest.is_none() {
             ("off", MUTED)
         } else if connected {
             ("ready", AMBER)
@@ -763,93 +866,60 @@ impl Dashboard {
             ("offline", RED)
         };
         let platform = yunmai_noble_ui_kit::scale_platform(
-            latest
-                .map(|measurement| measurement.weight_kg)
-                .unwrap_or(0.0),
+            weight_kg.unwrap_or(0.0),
             "kg",
             powered,
-            false,
+            live.is_some(),
             status,
             tone,
             320.,
         );
 
-        let details = match latest {
-            Some(measurement) => {
-                let model = self
-                    .snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.device_model(&measurement.device_id));
-                let body_composition = measurement.has_body_composition();
+        let details = if let Some(reading) = live {
+            latest_details(
+                "Live reading",
+                vec![
+                    detail_row("Status", "weighing".to_string()),
+                    detail_row("Measured", format_timestamp(&reading.measured_at)),
+                    detail_row("Device", reading.device_id.clone()),
+                ],
+            )
+        } else {
+            match latest {
+                Some(measurement) => {
+                    let model = self
+                        .snapshot
+                        .as_ref()
+                        .and_then(|snapshot| snapshot.device_model(&measurement.device_id));
+                    let body_composition = measurement.has_body_composition();
 
-                let mut rows = vec![
-                    detail_row("Measured", format_timestamp(&measurement.scale_date)),
-                    detail_row("User", measurement.user_id.to_string()),
-                ];
-                if let Some(model) = model {
-                    rows.push(detail_row("Model", model.to_string()));
-                }
-                rows.push(detail_row("Device", measurement.device_id.clone()));
-                if body_composition {
+                    let mut rows = vec![
+                        detail_row("Measured", format_timestamp(&measurement.scale_date)),
+                        detail_row("User", measurement.user_id.to_string()),
+                    ];
+                    if let Some(model) = model {
+                        rows.push(detail_row("Model", model.to_string()));
+                    }
+                    rows.push(detail_row("Device", measurement.device_id.clone()));
+                    if body_composition {
+                        rows.push(detail_row(
+                            "Fat %",
+                            format_body_fat(measurement.fat_percentage),
+                        ));
+                        rows.push(detail_row("Resistance", measurement.resistance.to_string()));
+                    }
                     rows.push(detail_row(
-                        "Fat %",
-                        format!("{}%", measurement.fat_percentage),
+                        "Protocol",
+                        measurement
+                            .firmware_version
+                            .map(|version| format!("0x{version:02x}"))
+                            .unwrap_or_else(|| "-".to_string()),
                     ));
-                    rows.push(detail_row("Resistance", measurement.resistance.to_string()));
-                }
-                rows.push(detail_row(
-                    "Firmware",
-                    measurement
-                        .firmware_version
-                        .map(|version| version.to_string())
-                        .unwrap_or_else(|| "-".to_string()),
-                ));
 
-                div()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .flex()
-                    .flex_col()
-                    .justify_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Latest reading"),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(380.))
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .children(rows),
-                    )
+                    latest_details("Latest reading", rows)
+                }
+                None => empty_latest_details(self.loading),
             }
-            None => div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .justify_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(MUTED))
-                        .child("Latest reading"),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgb(MUTED))
-                        .child(if self.loading {
-                            "Connecting to the historian..."
-                        } else {
-                            "No measurements yet."
-                        }),
-                ),
         };
 
         div()
@@ -1577,6 +1647,47 @@ fn badge(label: impl Into<SharedString>, tone: u32) -> Div {
 }
 
 /// Label/value line for the latest-reading details.
+/// The value column of the scale card: a heading plus one row per field.
+fn latest_details(title: &'static str, rows: Vec<Div>) -> Div {
+    div()
+        .flex_1()
+        .min_w(px(0.))
+        .flex()
+        .flex_col()
+        .justify_center()
+        .gap_3()
+        .child(div().text_sm().text_color(rgb(MUTED)).child(title))
+        .child(
+            div()
+                .w_full()
+                .max_w(px(380.))
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children(rows),
+        )
+}
+
+fn empty_latest_details(loading: bool) -> Div {
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .justify_center()
+        .gap_2()
+        .child(
+            div()
+                .text_sm()
+                .text_color(rgb(MUTED))
+                .child("Latest reading"),
+        )
+        .child(div().text_sm().text_color(rgb(MUTED)).child(if loading {
+            "Connecting to the historian..."
+        } else {
+            "No measurements yet."
+        }))
+}
+
 fn detail_row(label: &'static str, value: String) -> Div {
     div()
         .flex()
@@ -1713,7 +1824,10 @@ fn history_detail_row(group: &HistoryGroup) -> Div {
                         .gap_4()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child(format!("{}% fat", measurement.fat_percentage))
+                        .child(format!(
+                            "{} fat",
+                            format_body_fat(measurement.fat_percentage)
+                        ))
                         .child(format!("resistance {}", measurement.resistance))
                 }))
                 .children(measurement.historical.then(|| badge("historical", MUTED))),
