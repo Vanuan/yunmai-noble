@@ -134,7 +134,7 @@ test('the app streams v1 measurements over WebSocket', async function() {
     assert.equal(completed.payload.weight, 750);
     assert.equal(completed.payload.userId, 1);
     assert.equal(completed.payload.historical, false);
-    assert.equal(completed.payload.firmwareVersion, 1);
+    assert.equal(completed.payload.firmwareVersion, 0x1f);
     assert.equal(completed.payload.measuredAt.endsWith('Z'), true);
 
     assert.ok(

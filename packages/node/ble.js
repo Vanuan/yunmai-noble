@@ -1,5 +1,6 @@
 var noble = require('./src/bluetooth').createLink();
 var protocol = require('./src/yunmai/protocol');
+var normalize = require('./src/yunmai/normalize');
 var messages = require('./src/yunmai/messages');
 const WebSocket = require('ws');
 
@@ -27,6 +28,7 @@ let bluetoothState = 'unknown';
 let scanning = false;
 let peripheralName = null;
 let connectedPeripheral;
+let lastCompleted = null;
 
 function send(socket, message) {
   if (socket.readyState === WebSocket.OPEN) {
@@ -106,6 +108,8 @@ const discoverServices = (peripheral, serviceUUIDs) => {
 }
 
 function explore(peripheral) {
+  lastCompleted = null;
+
   peripheral.on('disconnect', function() {
     connectedPeripheral = null;
     peripheralName = null;
@@ -131,7 +135,13 @@ function explore(peripheral) {
       characteristic.on('data', function(data, isNotification) {
         if(isNotification) {
           if(data !== null) {
-            handleWeighting(data);
+            try {
+              handleWeighting(data);
+            } catch (error) {
+              // A truncated or corrupt frame must not take the driver down
+              // with it; drop it and keep listening.
+              console.log('Ignoring malformed frame:', error.message || error);
+            }
           }
         }
       });
@@ -149,13 +159,24 @@ function explore(peripheral) {
 function handleWeighting(data) {
   const packet = protocol.parsePacket(data);
   if(packet.packetType === protocol.PacketType.MEASURING) {
-    const measuring = protocol.parseWeightingProgress(packet.data);
+    const measuring = normalize.normalizeMeasurement(
+      protocol.parseWeightingProgress(packet.data)
+    );
+    if(!measuring) return;
     display(measuring);
     broadcast(messages.buildMeasuringMessage(deviceId, measuring));
   } else if(packet.packetType === protocol.PacketType.MEASURED) {
-    const measured = protocol.parseWeightingCompleted(packet.data);
+    const measured = normalize.normalizeMeasurement(
+      protocol.parseWeightingCompleted(packet.data)
+    );
+    if(!measured) return;
+    if(normalize.isDuplicateMeasurement(measured, lastCompleted)) {
+      console.log('Ignoring duplicate measurement');
+      return;
+    }
+    lastCompleted = measured;
     display(measured);
-    broadcast(messages.buildCompletedMessage(deviceId, measured, packet.firmwareVersion));
+    broadcast(messages.buildCompletedMessage(deviceId, measured, packet.protocolVersion));
   } else {
     broadcast(messages.buildErrorMessage(
       deviceId,

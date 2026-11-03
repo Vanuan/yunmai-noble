@@ -61,11 +61,11 @@ The only durable message type.
   "payload": {
     "measuredAt": "2026-11-01T13:35:27.000Z",
     "userId": 1,
-    "weight": 750,
-    "resistance": 480,
-    "fatPercentage": 201,
+    "weight": 9877,
+    "resistance": 165,
+    "fatPercentage": 2290,
     "historical": false,
-    "firmwareVersion": 1
+    "firmwareVersion": 31
   } }
 ```
 
@@ -75,9 +75,9 @@ The only durable message type.
 | `userId` | `0..4294967295` | Scale-local user slot |
 | `weight` | `0..65535` | Hundredths of a kilogram |
 | `resistance` | `0..65535` | Raw device value |
-| `fatPercentage` | `0..65535` | Raw device value |
+| `fatPercentage` | `0..65535` | Percent × 100 (`2290` is 22.9 %) |
 | `historical` | boolean | Stored measurement replayed by the scale |
-| `firmwareVersion` | `0..255` | Scale firmware |
+| `firmwareVersion` | `0..255` | Protocol version reported by the scale (`31` is `0x1f`) |
 
 Consumers deduplicate by `(deviceId, measuredAt, userId, weight)`, since a live
 measurement may later be replayed as historical.
@@ -111,8 +111,8 @@ Errors are non-fatal and do not close the connection.
   carry only a weight value, so the scale's physical kg/lb switch is not
   observable to the service; everything downstream stores and publishes
   kilograms. Clients convert at render time (`weight / 2.204622621848776`).
-  The simulator's `SET_UNIT` (0x13) command is a test hook only — real
-  hardware command framing has not been reverse-engineered.
+  A unit only travels inside the user record of a `SET_USER` command, which the
+  simulator accepts as a test hook.
 - Timestamps are ISO 8601 UTC with a `Z` suffix; fractional seconds are
   optional.
 - `hello` is the first message; messages keep emission order per connection.

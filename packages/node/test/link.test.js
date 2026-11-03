@@ -144,6 +144,20 @@ test('the simulated link exposes the Yunmai GATT layout', async function() {
     assert.equal(characteristics.length, 1);
     assert.equal(characteristics[0].uuid, 'ffe4');
 
+    // Commands live on ffe5/ffe9, as on the real device.
+    const commandServices = await discoverServices(peripheral, ['ffe5']);
+    assert.equal(commandServices.length, 1);
+    assert.equal(commandServices[0].uuid, 'ffe5');
+
+    const commandCharacteristics = await discoverCharacteristics(commandServices[0], ['FFE9']);
+    assert.equal(commandCharacteristics.length, 1);
+    assert.equal(commandCharacteristics[0].uuid, 'ffe9');
+
+    assert.equal(
+      (await discoverCharacteristics(services[0], ['ffe9'])).length,
+      0
+    );
+
     await connect(peripheral);
     assert.equal(peripheral.state, 'connected');
 

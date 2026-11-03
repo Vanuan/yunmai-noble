@@ -24,21 +24,28 @@ function uuidMatches(uuid, requested) {
 }
 
 class SimulatedCharacteristic extends EventEmitter {
-  constructor(uuid, scale) {
+  constructor(uuid, scale, options) {
     super();
+    options = options || {};
     this.uuid = uuid;
     this._scale = scale;
+    this._notifiable = options.notifiable !== false;
+    // Command responses arrive as notifications on ffe4, not on the write
+    // characteristic.
+    this._responses = options.responses || null;
     this._subscribed = false;
 
-    const self = this;
-    this._scale.on('packet', function(packet) {
-      self.notify(packet);
-    });
+    if (this._notifiable) {
+      const self = this;
+      this._scale.on('packet', function(packet) {
+        self.notify(packet);
+      });
+    }
   }
 
   subscribe(callback) {
     this._subscribed = true;
-    this._scale.subscribe();
+    if (this._notifiable) this._scale.subscribe();
     if (callback) {
       process.nextTick(function() { callback(null); });
     }
@@ -46,7 +53,7 @@ class SimulatedCharacteristic extends EventEmitter {
 
   unsubscribe(callback) {
     this._subscribed = false;
-    this._scale.unsubscribe();
+    if (this._notifiable) this._scale.unsubscribe();
     if (callback) {
       process.nextTick(function() { callback(null); });
     }
@@ -64,9 +71,9 @@ class SimulatedCharacteristic extends EventEmitter {
       withoutResponse = false;
     }
 
-    const self = this;
+    const target = this._responses || this;
     this._scale.handleCommand(data).forEach(function(packet) {
-      self.notify(packet);
+      target.notify(packet);
     });
 
     if (callback) {
@@ -112,7 +119,8 @@ class SimulatedPeripheral extends EventEmitter {
     this.advertisement = {
       localName: options.name
     };
-    this._service = options.service;
+    this._services = options.services ||
+      (options.service ? [options.service] : []);
   }
 
   connect(options, callback) {
@@ -147,7 +155,9 @@ class SimulatedPeripheral extends EventEmitter {
 
   discoverServices(uuids, callback) {
     const requested = normalizeUuids(uuids);
-    const services = uuidMatches(this._service.uuid, requested) ? [this._service] : [];
+    const services = this._services.filter(function(service) {
+      return uuidMatches(service.uuid, requested);
+    });
 
     if (callback) {
       process.nextTick(function() { callback(null, services); });
@@ -167,11 +177,19 @@ class SimulatedLink extends EventEmitter {
     this._destroyed = false;
 
     this._scale = new Scale(Object.assign({}, options, { logger: this._logger }));
-    this._characteristic = new SimulatedCharacteristic('ffe4', this._scale);
-    this._service = new SimulatedService('ffe0', this._characteristic);
+    this._measurement = new SimulatedCharacteristic('ffe4', this._scale, {
+      notifiable: true
+    });
+    this._command = new SimulatedCharacteristic('ffe9', this._scale, {
+      notifiable: false,
+      responses: this._measurement
+    });
     this._peripheral = new SimulatedPeripheral({
       name: options.name || 'YUNMAI-SIM',
-      service: this._service
+      services: [
+        new SimulatedService('ffe0', this._measurement),
+        new SimulatedService('ffe5', this._command)
+      ]
     });
 
     const self = this;

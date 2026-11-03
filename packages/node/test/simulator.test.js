@@ -44,21 +44,40 @@ function openScale(options) {
       peripheral.connect(function(error) {
         if (error) return reject(error);
 
-        peripheral.discoverServices(['ffe0'], function(error, services) {
+        peripheral.discoverServices(['ffe0', 'ffe5'], function(error, services) {
           if (error) return reject(error);
-          if (!services.length) return reject(new Error('Service not found'));
 
-          services[0].discoverCharacteristics(['ffe4'], function(error, characteristics) {
+          const measurementService = services.filter(function(service) {
+            return service.uuid === 'ffe0';
+          })[0];
+          const commandService = services.filter(function(service) {
+            return service.uuid === 'ffe5';
+          })[0];
+          if (!measurementService || !commandService) {
+            return reject(new Error('Services not found'));
+          }
+
+          measurementService.discoverCharacteristics(['ffe4'], function(error, measurementCharacteristics) {
             if (error) return reject(error);
-            if (!characteristics.length) return reject(new Error('Characteristic not found'));
+            if (!measurementCharacteristics.length) {
+              return reject(new Error('Characteristic ffe4 not found'));
+            }
 
-            const characteristic = characteristics[0];
-            characteristic.subscribe(function(error) {
+            commandService.discoverCharacteristics(['ffe9'], function(error, commandCharacteristics) {
               if (error) return reject(error);
-              resolve({
-                link: link,
-                peripheral: peripheral,
-                characteristic: characteristic
+              if (!commandCharacteristics.length) {
+                return reject(new Error('Characteristic ffe9 not found'));
+              }
+
+              const characteristic = measurementCharacteristics[0];
+              characteristic.subscribe(function(error) {
+                if (error) return reject(error);
+                resolve({
+                  link: link,
+                  peripheral: peripheral,
+                  characteristic: characteristic,
+                  command: commandCharacteristics[0]
+                });
               });
             });
           });
@@ -95,7 +114,7 @@ test('emits measurements and responds to commands', async function() {
   });
 
   try {
-    context.characteristic.write(packets.buildCommand(packets.CommandType.START_MEASUREMENT));
+    context.command.write(packets.buildCommand(packets.SimulatorCommand.START_MEASUREMENT));
 
     await waitFor(function() {
       return received.some(function(packet) {
@@ -122,23 +141,19 @@ test('emits measurements and responds to commands', async function() {
     assert.equal(completed.historicalInfo, 0);
     assert.equal(completed.weight, 750);
 
-    context.characteristic.write(packets.buildCommand(packets.CommandType.REQUEST_HISTORY));
+    context.command.write(packets.buildCommand(packets.SimulatorCommand.REQUEST_HISTORY));
 
     await waitFor(function() {
-      return received.some(function(packet) {
-        return packet.packetType === 0x92;
-      });
+      return received.filter(function(packet) {
+        return packet.packetType === protocol.PacketType.MEASURED && packet.data[0] === 1;
+      }).length === 2;
     }, 2000);
 
     const history = received.filter(function(packet) {
       return packet.packetType === protocol.PacketType.MEASURED && packet.data[0] === 1;
     });
-    const ack = received.filter(function(packet) {
-      return packet.packetType === 0x92;
-    })[0];
 
     assert.equal(history.length, 2);
-    assert.equal(ack.data[0], packets.AckStatus.OK);
     assert.equal(protocol.parseWeightingCompleted(history[0].data).weight, 720);
     assert.equal(protocol.parseWeightingCompleted(history[1].data).weight, 730);
     assert.equal(protocol.parseWeightingCompleted(history[0].data).userId, 7);
@@ -163,10 +178,8 @@ test('stop command stops the measurement stream', async function() {
   try {
     await waitFor(function() { return received.length > 0; }, 2000);
 
-    context.characteristic.write(packets.buildCommand(packets.CommandType.STOP_MEASUREMENT));
-    await waitFor(function() {
-      return received.some(function(packet) { return packet.packetType === 0x91; });
-    }, 2000);
+    context.command.write(packets.buildCommand(packets.SimulatorCommand.STOP_MEASUREMENT));
+    await delay(10);
 
     const count = received.filter(function(packet) {
       return packet.packetType === protocol.PacketType.MEASURING;
@@ -179,6 +192,39 @@ test('stop command stops the measurement stream', async function() {
       }).length,
       count
     );
+  } finally {
+    await closeScale(context);
+  }
+});
+
+test('answers the protocol version request', async function() {
+  const context = await openScale({
+    autoStart: false,
+    repeat: false,
+    steps: 100,
+    intervalMs: 5
+  });
+
+  const received = [];
+  context.characteristic.on('data', function(data) {
+    received.push(protocol.parsePacket(data));
+  });
+
+  try {
+    context.command.write(packets.buildGetProtocolVersionCommand());
+
+    await waitFor(function() {
+      return received.some(function(packet) {
+        return packet.packetType === packets.ResponseType.PROTOCOL_VERSION;
+      });
+    }, 2000);
+
+    const version = received.filter(function(packet) {
+      return packet.packetType === packets.ResponseType.PROTOCOL_VERSION;
+    })[0];
+
+    assert.equal(version.protocolVersion, packets.PROTOCOL_VERSION);
+    assert.equal(version.data.length, 0);
   } finally {
     await closeScale(context);
   }

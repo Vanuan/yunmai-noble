@@ -12,6 +12,9 @@ const SILENT_LOGGER = {
   error: function() {}
 };
 
+// The user record a real Mini echoed after SET_USER, see openScale issue #71.
+const USER_ECHO = Buffer.from('0d1f12060123d0b632af0119555a8d26016f', 'hex');
+
 function waitFor(predicate, timeoutMs) {
   return new Promise(function(resolve, reject) {
     const startedAt = Date.now();
@@ -25,70 +28,127 @@ function waitFor(predicate, timeoutMs) {
   });
 }
 
-function parseAck(frame) {
-  return protocol.parsePacket(frame);
-}
-
-test('set unit and set user commands are acknowledged and applied', function() {
+test('a user command selects the profile and echoes the record', function() {
   const scale = new Scale({
     autoStart: false,
     repeat: false,
     logger: SILENT_LOGGER
   });
 
-  let ack = parseAck(
-    scale.handleCommand(
-      packets.buildCommand(packets.CommandType.SET_UNIT, Buffer.from([1]))
-    )[0]
-  );
-  assert.equal(ack.packetType, 0x93);
-  assert.equal(ack.data[0], packets.AckStatus.OK);
-  assert.equal(scale.unit, 'lb');
+  const frames = scale.handleCommand(packets.buildSetUserCommand({
+    id: 0x23d0b632,
+    height: 0xaf,
+    sex: 1,
+    age: 0x19,
+    waist: 0x55,
+    bust: 0x5a,
+    basisWeight: 0x268d,
+    unit: 'kg'
+  }));
 
-  const payload = Buffer.alloc(4);
-  payload.writeUInt32BE(42, 0);
-
-  ack = parseAck(
-    scale.handleCommand(
-      packets.buildCommand(packets.CommandType.SET_USER, payload)
-    )[0]
-  );
-  assert.equal(ack.packetType, 0x94);
-  assert.equal(ack.data[0], packets.AckStatus.OK);
-  assert.equal(scale.userId, 42);
+  assert.equal(frames.length, 1);
+  assert.deepEqual(frames[0], USER_ECHO);
+  assert.equal(scale.userId, 0x23d0b632);
+  assert.equal(scale.unit, 'kg');
 });
 
-test('invalid and unsupported commands return error acks', function() {
+test('echoes the user operation type', function() {
+  const scale = new Scale({ autoStart: false, repeat: false, logger: SILENT_LOGGER });
+
+  const frames = scale.handleCommand(packets.buildSetUserCommand({
+    id: 7,
+    height: 180,
+    sex: 1,
+    age: 30,
+    operation: 3,
+    unit: 'kg'
+  }));
+
+  const echo = protocol.parsePacket(frames[0]);
+  assert.equal(echo.packetType, packets.ResponseType.USER);
+  assert.equal(echo.data[0], 3);
+});
+
+test('the user record carries the requested unit', function() {
+  const scale = new Scale({ autoStart: false, repeat: false, logger: SILENT_LOGGER });
+
+  const frames = scale.handleCommand(packets.buildSetUserCommand({
+    id: 42,
+    height: 180,
+    sex: 2,
+    age: 40,
+    unit: 'lb'
+  }));
+
+  const echo = protocol.parsePacket(frames[0]);
+  assert.equal(echo.packetType, packets.ResponseType.USER);
+  assert.equal(echo.data.readUInt32BE(1), 42);
+  assert.equal(echo.data[12], 2);
+  assert.equal(scale.unit, 'lb');
+});
+
+test('set time accepts both firmware layouts', function() {
+  const scale = new Scale({ autoStart: false, repeat: false, logger: SILENT_LOGGER });
+
+  assert.deepEqual(
+    scale.handleCommand(packets.buildSetTimeCommand(1700000000)),
+    []
+  );
+  assert.equal(scale.deviceTime, 1700000000);
+
+  // 0x1f adds timezone bytes at offset 7; the simulator only needs the date.
+  const payload = Buffer.alloc(13);
+  payload.writeUInt32BE(1700000100, 0);
+  payload.writeInt16BE(-300, 7);
+
+  assert.deepEqual(
+    scale.handleCommand(packets.buildCommand(packets.CommandType.SET_TIME, payload)),
+    []
+  );
+  assert.equal(scale.deviceTime, 1700000100);
+});
+
+test('the protocol version request answers and starts a weighing', function() {
   const scale = new Scale({
     autoStart: false,
     repeat: false,
+    steps: 100,
+    intervalMs: 50,
     logger: SILENT_LOGGER
   });
 
-  let ack = parseAck(
-    scale.handleCommand(Buffer.from([0x00, 0x01, 0x02, 0x03, 0x04]))[0]
-  );
-  assert.equal(ack.packetType, 0x80);
-  assert.equal(ack.data[0], packets.AckStatus.INVALID_ARGUMENT);
+  scale.subscribe();
 
-  ack = parseAck(
-    scale.handleCommand(
-      packets.buildCommand(packets.CommandType.SET_UNIT)
-    )[0]
-  );
-  assert.equal(ack.packetType, 0x93);
-  assert.equal(ack.data[0], packets.AckStatus.INVALID_ARGUMENT);
+  try {
+    const frames = scale.handleCommand(packets.buildGetProtocolVersionCommand());
 
-  ack = parseAck(
-    scale.handleCommand(
-      packets.buildCommand(packets.CommandType.SET_USER, Buffer.alloc(2))
-    )[0]
-  );
-  assert.equal(ack.data[0], packets.AckStatus.INVALID_ARGUMENT);
+    assert.equal(frames.length, 1);
+    assert.deepEqual(frames[0], Buffer.from('0d1f05051f', 'hex'));
+    assert.equal(scale.running, true);
+  } finally {
+    scale.unsubscribe();
+  }
+});
 
-  ack = parseAck(scale.handleCommand(packets.buildCommand(0x33))[0]);
-  assert.equal(ack.packetType, 0xb3);
-  assert.equal(ack.data[0], packets.AckStatus.UNSUPPORTED);
+test('malformed and unsupported commands produce no frames', function() {
+  const scale = new Scale({ autoStart: false, repeat: false, logger: SILENT_LOGGER });
+
+  assert.deepEqual(
+    scale.handleCommand(Buffer.from([0x00, 0x01, 0x02, 0x03, 0x04])),
+    []
+  );
+  assert.deepEqual(
+    scale.handleCommand(packets.buildCommand(packets.CommandType.SET_USER, Buffer.alloc(2))),
+    []
+  );
+  assert.deepEqual(
+    scale.handleCommand(packets.buildCommand(packets.CommandType.SET_TIME, Buffer.alloc(2))),
+    []
+  );
+  assert.deepEqual(scale.handleCommand(packets.buildCommand(0x33)), []);
+
+  scale.setPowered(false);
+  assert.deepEqual(scale.handleCommand(packets.buildGetProtocolVersionCommand()), []);
 });
 
 test('power, weight, user, and history controls drive the scale', async function() {

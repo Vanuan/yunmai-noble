@@ -43,8 +43,7 @@ function defaultHistory() {
 }
 
 // Simulation of a Yunmai scale below the GATT layer: it emits measuring and
-// measured frames and interprets command frames written to characteristic
-// ffe4.
+// measured frames on ffe4 and interprets command frames written to ffe9.
 class Scale extends EventEmitter {
   constructor(options) {
     super();
@@ -53,6 +52,15 @@ class Scale extends EventEmitter {
     this.history = this.options.history || defaultHistory();
     this.unit = 'kg';
     this.userId = this.options.userId;
+    this.profile = {
+      height: 0,
+      sex: 1,
+      age: 0,
+      waist: 0x55,
+      bust: 0x5a,
+      basisWeight: 0,
+      unit: this.unit
+    };
     this.powered = true;
     this.subscribed = false;
     this.running = false;
@@ -90,47 +98,85 @@ class Scale extends EventEmitter {
     if (wasRunning) this.logger.log('simulator: weighing stopped');
   }
 
+  // Returns the response frames to emit. The vendor protocol has no ack
+  // frames, so an accepted command simply answers with whatever the scale
+  // would send (a version, a user echo, nothing at all).
   handleCommand(buffer) {
     let command;
     try {
       command = packets.parseCommand(buffer);
     } catch (error) {
       this.logger.error('simulator: invalid command: ' + error.message);
-      return [packets.buildAckPacket(0x00, packets.AckStatus.INVALID_ARGUMENT)];
+      return [];
     }
 
     if (!this.powered) {
-      return [this.ack(command.type, packets.AckStatus.INVALID_ARGUMENT)];
+      this.logger.error('simulator: ignoring command while powered off');
+      return [];
     }
 
     switch (command.type) {
-      case packets.CommandType.START_MEASUREMENT:
+      case packets.CommandType.GET_PROTOCOL_VERSION:
+        // The vendor app writes this on connect; on a real scale it starts a
+        // weighing as well as reporting the protocol version.
         this.start();
-        return [this.ack(command.type, packets.AckStatus.OK)];
-      case packets.CommandType.STOP_MEASUREMENT:
-        this.stop();
-        return [this.ack(command.type, packets.AckStatus.OK)];
-      case packets.CommandType.REQUEST_HISTORY:
-        this.logger.log('simulator: sending ' + this.history.length + ' historical measurements');
-        return this.historyPackets().concat([this.ack(command.type, packets.AckStatus.OK)]);
-      case packets.CommandType.SET_UNIT:
-        if (command.payload.length < 1) {
-          return [this.ack(command.type, packets.AckStatus.INVALID_ARGUMENT)];
-        }
-        this.unit = command.payload[0] === 0 ? 'kg' : 'lb';
-        this.logger.log('simulator: unit set to ' + this.unit);
-        return [this.ack(command.type, packets.AckStatus.OK)];
+        return [packets.buildProtocolVersionPacket()];
       case packets.CommandType.SET_USER:
-        if (command.payload.length < 4) {
-          return [this.ack(command.type, packets.AckStatus.INVALID_ARGUMENT)];
-        }
-        this.userId = command.payload.readUInt32BE(0);
-        this.logger.log('simulator: user set to ' + this.userId);
-        return [this.ack(command.type, packets.AckStatus.OK)];
+        return this.handleSetUser(command.payload);
+      case packets.CommandType.SET_TIME:
+        return this.handleSetTime(command.payload);
+      case packets.SimulatorCommand.START_MEASUREMENT:
+        this.start();
+        return [];
+      case packets.SimulatorCommand.STOP_MEASUREMENT:
+        this.stop();
+        return [];
+      case packets.SimulatorCommand.REQUEST_HISTORY:
+        this.logger.log('simulator: sending ' + this.history.length + ' historical measurements');
+        return this.historyPackets();
       default:
         this.logger.log('simulator: unsupported command 0x' + command.type.toString(16));
-        return [this.ack(command.type, packets.AckStatus.UNSUPPORTED)];
+        return [];
     }
+  }
+
+  handleSetUser(payload) {
+    if (payload.length < 14) {
+      this.logger.error('simulator: SET_USER payload too short: ' + payload.length + ' bytes');
+      return [];
+    }
+
+    const unit = payload[12] === 2 ? 'lb' : 'kg';
+    this.userId = payload.readUInt32BE(1);
+    this.profile = {
+      height: payload[5],
+      sex: payload[6],
+      age: payload[7],
+      waist: payload[8],
+      bust: payload[9],
+      basisWeight: payload.readUInt16LE(10),
+      unit: unit
+    };
+    this.unit = unit;
+    this.logger.log('simulator: user ' + this.userId + ' selected in ' + unit);
+
+    return [packets.buildUserResponse(Object.assign(
+      { id: this.userId, operation: payload[0] },
+      this.profile
+    ))];
+  }
+
+  // 0x1e sends nine payload bytes after the date; 0x1f adds timezone bytes at
+  // offset 7. The simulator only needs the timestamp, so both are accepted.
+  handleSetTime(payload) {
+    if (payload.length < 4) {
+      this.logger.error('simulator: SET_TIME payload too short: ' + payload.length + ' bytes');
+      return [];
+    }
+
+    this.deviceTime = payload.readUInt32BE(0);
+    this.logger.log('simulator: time set to ' + this.deviceTime);
+    return [];
   }
 
   historyPackets() {
@@ -196,9 +242,6 @@ class Scale extends EventEmitter {
     return packetsToSend.length;
   }
 
-  ack(commandType, status) {
-    return packets.buildAckPacket(commandType, status);
-  }
 
   schedule(delayMs) {
     const self = this;
