@@ -60,8 +60,8 @@ Setup once:
 Then:
 
 ```sh
-git tag v0.2.5
-git push origin v0.2.5
+git tag v0.2.6
+git push origin v0.2.6
 ```
 
 ## Launchpad PPA

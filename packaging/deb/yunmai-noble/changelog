@@ -1,3 +1,16 @@
+yunmai-noble (0.2.6) unstable; urgency=medium
+
+  * Sync the scale clock over FFE9 on connect, so readings carry the host
+    time; firmware that ignores SET_TIME still falls back to the receive time.
+  * Poll adapter power so the D-Bus driver resumes scanning after a BlueZ
+    restart, and drop stale device proxies on a power transition.
+  * Read the real Yunmai 0x1e/0x1f frames, including body fat and historical
+    records.
+  * Discover the historian's published port and update the clients with the
+    scale cutout, seven-segment display, and revised charts.
+
+ -- @MAINTAINER@  Sat, 12 Dec 2026 04:20:00 +0000
+
 yunmai-noble (0.2.5) unstable; urgency=medium
 
   * Build Launchpad source packages for noble and resolute from one shared
