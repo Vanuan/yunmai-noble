@@ -1,6 +1,7 @@
 var noble = require('./src/bluetooth').createLink();
 var protocol = require('./src/yunmai/protocol');
 var normalize = require('./src/yunmai/normalize');
+var clock = require('./src/yunmai/clock');
 var messages = require('./src/yunmai/messages');
 const WebSocket = require('ws');
 
@@ -147,6 +148,11 @@ function explore(peripheral) {
       });
       characteristic.subscribe((error) => { if(error) console.log(error); });
       console.log('Waiting for weighting...')
+      clock.syncScaleClock(peripheral).then(function(synced) {
+        if(synced) console.log('Scale clock synced');
+      }).catch(function(error) {
+        console.log('Could not sync scale clock:', error.message || error);
+      });
     }).then(() => {
     }).catch((err) => {
       console.log('error', err);

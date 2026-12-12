@@ -54,8 +54,9 @@ All multi-byte integers are big-endian unless stated.
   second in the trailing bytes; the simulator accepts any payload of at least
   four bytes.
 - **Get protocol version** (1 byte): `00`.
-- **Read device time** (`0x17`) is documented by the M1301 notes but unused by
-  the vendor apps and the simulator.
+- **Read device time** (`0x17`): the SE answers
+  `0D <version> 09 17 <date u32> <chk>`, e.g. `0d1e09176b1cc9cf71`. The vendor
+  apps do not use it; it is handy for verifying that SET_TIME took effect.
 
 `0x55` in the user record is the waist default; it is not a frame marker.
 
@@ -84,8 +85,9 @@ The final frame decodes as 98.77 kg, resistance 165, body fat 22.90 %, user
   not a hardware feature.
 - The vendor protocol has no ack frames. An accepted command answers with a
   version, a user echo, or nothing.
-- A scale whose clock was never set reports dates near the Unix epoch. The node
-  treats anything before 1980 as missing and stamps the measurement with the
-  receive time.
+- The node writes SET_TIME on connect so the scale stamps measurements with the
+  host clock; the SE applies it immediately. Firmware that ignores the command
+  can still report dates near the Unix epoch, so the node treats anything
+  before 1980 as missing and stamps the measurement with the receive time.
 - The final frame can be retransmitted. Repeats within 2 s and 0.01 kg of the
   previous reading are dropped, and zero-weight frames are ignored.

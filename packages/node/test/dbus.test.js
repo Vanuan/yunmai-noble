@@ -121,10 +121,11 @@ class FakeAdapter extends EventEmitter {
     this.devicesByAddress = devices;
     this.discovering = false;
     this.getDeviceCalls = 0;
+    this.powered = true;
   }
 
   async isPowered() {
-    return true;
+    return this.powered;
   }
 
   async isDiscovering() {
@@ -322,6 +323,28 @@ test('discovers, connects, subscribes, and forwards notifications', async functi
     });
     await disconnect(peripheral);
     await disconnected;
+  } finally {
+    link.destroy();
+  }
+});
+
+test('keeps watching adapter power after startup', async function() {
+  const scale = buildScale();
+  const fake = fakeBluetooth({ [scale.device.address]: scale.device });
+  fake.adapter.powered = false;
+
+  const link = dbus.createLink({
+    createBluetooth: fake.createBluetooth,
+    scanIntervalMs: 1,
+    connectPollMs: 5,
+    powerPollMs: 10,
+    logger: SILENT_LOGGER
+  });
+
+  try {
+    await waitForState(link, 'poweredOff');
+    fake.adapter.powered = true;
+    await waitForState(link, 'poweredOn');
   } finally {
     link.destroy();
   }

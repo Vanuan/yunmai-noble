@@ -265,3 +265,31 @@ test('the packet parser passes through unknown packet types', () => {
   assert.equal(packet.packetType, 0x42);
   assert.deepEqual(packet.data, Buffer.from([1, 2, 3]));
 });
+
+test('the protocol builders match the documented command frames', () => {
+  assert.equal(
+    protocol.buildSetTimeCommand(1700000000).toString('hex'),
+    '0d0d116553f1000000000000db'
+  );
+  assert.equal(
+    protocol.buildGetProtocolVersionCommand().toString('hex'),
+    '0d05130016'
+  );
+  assert.deepEqual(
+    protocol.buildSetTimeCommand(1700000000),
+    packets.buildSetTimeCommand(1700000000)
+  );
+  assert.deepEqual(
+    protocol.buildGetProtocolVersionCommand(),
+    packets.buildGetProtocolVersionCommand()
+  );
+});
+
+test('the set-time builder rejects out-of-range dates', () => {
+  assert.throws(() => protocol.buildSetTimeCommand(-1), /date out of range/);
+  assert.throws(
+    () => protocol.buildSetTimeCommand(0x100000000),
+    /date out of range/
+  );
+  assert.throws(() => protocol.buildSetTimeCommand(NaN), /date out of range/);
+});

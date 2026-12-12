@@ -5,6 +5,7 @@ const EventEmitter = require('events');
 const DEFAULT_NAME_FILTER = 'YUNMAI';
 const DEFAULT_SCAN_INTERVAL_MS = 1000;
 const DEFAULT_CONNECT_POLL_MS = 1000;
+const DEFAULT_POWER_POLL_MS = 3000;
 const UUID_SUFFIX = '-0000-1000-8000-00805f9b34fb';
 const DBUS_INIT_ERROR = /DBusError|org\.freedesktop\.DBus|AppArmor|SELinux|No available adapters|ECONNREFUSED|ENOENT.*dbus/i;
 
@@ -314,6 +315,7 @@ class DbusLink extends EventEmitter {
     ).toUpperCase();
     this._scanIntervalMs = options.scanIntervalMs || DEFAULT_SCAN_INTERVAL_MS;
     this._connectPollMs = options.connectPollMs || DEFAULT_CONNECT_POLL_MS;
+    this._powerPollMs = options.powerPollMs || DEFAULT_POWER_POLL_MS;
     this._createBluetooth = options.createBluetooth || loadNodeBle().createBluetooth;
 
     this._bluetooth = null;
@@ -327,6 +329,9 @@ class DbusLink extends EventEmitter {
     this._peripherals = [];
     this._destroyed = false;
     this._lastState = null;
+    this._powerTimer = null;
+    this._powerInFlight = false;
+    this._powerErrorLogged = false;
 
     // dbus-next rethrows a failed D-Bus Hello call after emitting it on the
     // bus. Keep that dependency bug from crashing the whole node; unrelated
@@ -364,11 +369,8 @@ class DbusLink extends EventEmitter {
       })
       .then(function(adapter) {
         self._adapter = adapter;
-        return adapter.isPowered()
-          .catch(function() { return false; })
-          .then(function(powered) {
-            self._emitState(powered ? 'poweredOn' : 'poweredOff');
-          });
+        self._startPowerMonitor();
+        return self._refreshPower();
       })
       .catch(function(error) {
         self._logger.error('dbus: Bluetooth initialization failed: ' + error.message);
@@ -380,6 +382,59 @@ class DbusLink extends EventEmitter {
     if (this._destroyed || this._lastState === state) return;
     this._lastState = state;
     this.emit('stateChange', state);
+  }
+
+  // BlueZ can restart (or the adapter can power cycle) long after startup. The
+  // initial Powered read is not enough: poll it so the link can resume scanning
+  // and drop proxies that belonged to the previous BlueZ instance.
+  _startPowerMonitor() {
+    const self = this;
+    this._stopPowerMonitor();
+    this._powerTimer = setInterval(function() {
+      self._refreshPower();
+    }, this._powerPollMs);
+    if (this._powerTimer.unref) this._powerTimer.unref();
+  }
+
+  _stopPowerMonitor() {
+    clearInterval(this._powerTimer);
+    this._powerTimer = null;
+  }
+
+  _refreshPower() {
+    const self = this;
+    if (!this._adapter || this._powerInFlight || this._destroyed) {
+      return Promise.resolve();
+    }
+
+    this._powerInFlight = true;
+    return this._adapter.isPowered()
+      .then(function(powered) {
+        self._powerErrorLogged = false;
+        self._handlePower(powered);
+      }, function(error) {
+        // bluetoothd may be mid-restart; keep the last state and keep polling.
+        if (!self._powerErrorLogged) {
+          self._powerErrorLogged = true;
+          self._logger.error(
+            'dbus: adapter power check failed: ' + (error.message || error)
+          );
+        }
+      })
+      .then(function() {
+        self._powerInFlight = false;
+      });
+  }
+
+  _handlePower(powered) {
+    const state = powered ? 'poweredOn' : 'poweredOff';
+    if (this._destroyed || this._lastState === state) return;
+
+    // A power transition means BlueZ was replaced; cached proxies and names
+    // from the previous instance are no longer valid.
+    this._seen.clear();
+    this._devices.clear();
+    this._emitState(state);
   }
 
   startScanning() {
@@ -514,6 +569,7 @@ class DbusLink extends EventEmitter {
 
   destroy() {
     this._destroyed = true;
+    this._stopPowerMonitor();
     this.stopScanning();
     process.removeListener('unhandledRejection', this._onUnhandledRejection);
     this._lastState = null;

@@ -14,6 +14,13 @@ const PacketType = {
   MEASURED: 0x02
 };
 
+// Command frames written to 0xFFE9. Responses never use these opcodes.
+const CommandType = {
+  SET_USER: 0x10,
+  SET_TIME: 0x11,
+  GET_PROTOCOL_VERSION: 0x13
+};
+
 const packetParser = new Parser()
   .uint8('startByte')
   .uint8('protocolVersion')
@@ -103,13 +110,55 @@ function parseWeightingCompleted(buffer) {
   );
 }
 
+/** Command frame: 0D | length | command | payload… | checksum. */
+function buildCommand(type, payload) {
+  payload = payload || Buffer.alloc(0);
+  const length = payload.length + 4;
+  if (length > 0xff) {
+    throw new RangeError('Command too long: ' + length + ' bytes');
+  }
+
+  const packet = Buffer.alloc(length);
+  packet[0] = START_BYTE;
+  packet[1] = length;
+  packet[2] = type & 0xff;
+  payload.copy(packet, HEADER_SIZE - 1);
+  packet[length - 1] = xorChecksum(packet, 1, length - 1);
+  return packet;
+}
+
+/**
+ * `0D 0D 11 <date> <00 x5> <chk>`: the 0x1e time-sync layout. Firmware that
+ * ignores it keeps reporting dates near the epoch; callers fall back to the
+ * receive time in that case.
+ */
+function buildSetTimeCommand(date) {
+  const seconds = Number(date);
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 0xffffffff) {
+    throw new RangeError('date out of range');
+  }
+
+  const payload = Buffer.alloc(9);
+  payload.writeUInt32BE(Math.floor(seconds) >>> 0, 0);
+  return buildCommand(CommandType.SET_TIME, payload);
+}
+
+/** `0D 05 13 00 16`: ask for the protocol version, which starts a weighing. */
+function buildGetProtocolVersionCommand() {
+  return buildCommand(CommandType.GET_PROTOCOL_VERSION, Buffer.from([0x00]));
+}
+
 module.exports = {
   START_BYTE,
   HEADER_SIZE,
   PACKET_OVERHEAD,
   PacketType,
+  CommandType,
   xorChecksum,
   parsePacket,
   parseWeightingProgress,
-  parseWeightingCompleted
+  parseWeightingCompleted,
+  buildCommand,
+  buildSetTimeCommand,
+  buildGetProtocolVersionCommand
 };
