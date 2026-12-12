@@ -13,14 +13,15 @@ Start the suite (or a historian) with the simulator driver, then the Vite dev
 server:
 
 ```sh
-bun run lab         # http://127.0.0.1:3000
+bun run lab         # prints the suite URL (usually http://127.0.0.1:3000)
 bun run ui          # http://127.0.0.1:5173
 ```
 
 - Dashboard: `http://127.0.0.1:5173/`
 - Simulator: `http://127.0.0.1:5173/simulator/`
 
-Vite proxies `/api` and `/health` to port 3000.
+Vite proxies `/api` and `/health` to `YUNMAI_HISTORIAN_URL`, defaulting to
+`http://127.0.0.1:3000`. Set it when the suite selected a fallback port.
 
 ## Production
 

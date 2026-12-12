@@ -7,6 +7,9 @@
 
 [historian]
 host = "0.0.0.0"
+# 0 lets the OS choose a free port. The suite publishes the actual URL to
+# $XDG_RUNTIME_DIR/yunmai-noble/historian.json (or /run/yunmai-noble for a
+# system service) so the desktop client can find it.
 port = 3000
 database_path = "./data/historian.sqlite"
 # cors_origin = "*"

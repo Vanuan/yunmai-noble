@@ -6,6 +6,8 @@
 
 [historian]
 host = "127.0.0.1"
+# If 3000 is already used by an installed service, the suite picks a free port
+# and publishes it in the runtime file. Use 0 to always pick a free port.
 port = 3000
 database_path = "./data/lab.sqlite"
 

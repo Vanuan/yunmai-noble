@@ -56,6 +56,12 @@ the custom controls stay usable and the resize overlay is skipped.
 
 Before opening the window, the app probes the historian:
 
+- No explicit `--historian` → read the suite's runtime file
+  (`$XDG_RUNTIME_DIR/yunmai-noble/historian.json`, then
+  `/run/yunmai-noble/historian.json`) and probe the advertised address. This
+  finds a suite that fell back from a busy `3000`. `YUNMAI_HISTORIAN_URL` is a
+  fallback URL; when `YUNMAI_RUNTIME_FILE` is also set (the packaged simulator),
+  discovery still applies.
 - Reachable → open immediately.
 - Unreachable, loopback URL, autostart enabled → try to start the service and
   wait up to ~6 s for `/health`.
@@ -155,7 +161,7 @@ YUNMAI_HISTORIAN_URL=http://pi.local:3000 cargo run -p yunmai-noble-desktop
 - `yunmai-noble.desktop` — desktop entry for packaging
 
 The view uses the same light, soft-card palette as the GPUI simulator app. The
-latest-reading card renders the shared physical-scale platform from
+latest-reading card renders the shared photo-based physical-scale platform from
 `crates/ui-kit`, so the dashboard shows the same virtual scale the user stepped
 on. It talks only to the historian; it never opens BLE or SQLite.
 

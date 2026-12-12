@@ -6454,7 +6454,15 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "yunmai-noble-discovery",
  "yunmai-noble-ui-kit",
+]
+
+[[package]]
+name = "yunmai-noble-discovery"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]
@@ -6466,6 +6474,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ureq",
+ "yunmai-noble-discovery",
  "yunmai-noble-ui-kit",
 ]
 

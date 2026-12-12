@@ -39,6 +39,10 @@ test("parses environment values", () => {
   assert.equal(config.sseHeartbeatMs, 5000);
 });
 
+test("accepts port 0 to select a free port", () => {
+  assert.equal(loadConfig({ HISTORIAN_PORT: "0" }).port, 0);
+});
+
 test("parses multiple upstreams and removes duplicates", () => {
   const config = loadConfig({
     YUNMAI_WS_URL: "ws://127.0.0.1:8080",

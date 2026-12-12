@@ -12,6 +12,9 @@ Group=yunmai
 EnvironmentFile=-/etc/yunmai-noble/config.env
 Environment=HOME=/var/lib/yunmai-noble
 Environment=NODE_ENV=production
+Environment=YUNMAI_RUNTIME_FILE=/run/yunmai-noble/historian.json
+RuntimeDirectory=yunmai-noble
+RuntimeDirectoryMode=0755
 WorkingDirectory=/var/lib/yunmai-noble
 ExecStart=/usr/bin/yunmai-noble --config /etc/yunmai-noble/config.toml
 Restart=on-failure

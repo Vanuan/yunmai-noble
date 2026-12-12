@@ -18,33 +18,39 @@ use yunmai_noble_ui_kit::window_icon;
 
 actions!(yunmai_noble, [Quit]);
 
-fn historian_url() -> String {
+fn historian_url() -> (String, bool) {
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         if argument == "--historian" {
             if let Some(url) = args.next() {
-                return url;
+                return (url, true);
             }
         } else if let Some(url) = argument.strip_prefix("--historian=") {
-            return url.to_string();
+            return (url.to_string(), true);
         }
     }
 
-    std::env::var("YUNMAI_HISTORIAN_URL").unwrap_or_else(|_| "http://127.0.0.1:3000".to_string())
+    if let Ok(url) = std::env::var("YUNMAI_HISTORIAN_URL") {
+        // The packaged simulator sets both variables: the URL is the fallback
+        // and the runtime file lets discovery find a port that fell back.
+        let explicit = std::env::var_os("YUNMAI_RUNTIME_FILE").is_none();
+        return (url, explicit);
+    }
+
+    ("http://127.0.0.1:3000".to_string(), false)
 }
 
 fn main() {
-    let historian_url = historian_url();
+    let (requested_url, explicit) = historian_url();
     let autostart = if std::env::args().any(|argument| argument == "--no-autostart") {
         Autostart::None
     } else {
         Autostart::from_env()
     };
 
-    eprintln!(
-        "desktop: {}",
-        launcher::preflight(&historian_url, autostart)
-    );
+    let resolution = launcher::resolve(&requested_url, explicit, autostart);
+    let historian_url = resolution.url;
+    eprintln!("desktop: {}", resolution.message);
 
     application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(980.), px(760.)), cx);

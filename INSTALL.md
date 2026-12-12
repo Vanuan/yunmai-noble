@@ -72,9 +72,10 @@ systemctl status yunmai-noble
 journalctl -u yunmai-noble -f
 ```
 
-Open `http://127.0.0.1:3000/` for the web dashboard, or start **Yunmai Noble**
-from the application menu. The desktop app opens Settings from the titlebar to
-choose the simulator, D-Bus, or node-bindings driver.
+Open `http://127.0.0.1:3000/` for the web dashboard (or the URL printed in the
+service log if that port was busy), or start **Yunmai Noble** from the
+application menu. The desktop app opens Settings from the titlebar to choose
+the simulator, D-Bus, or node-bindings driver.
 
 ### Manual repository setup
 
@@ -261,8 +262,16 @@ remote service with `yunmai-noble-desktop --historian http://host:3000`.
 
 **Ports**
 
-- `3000` — main service and web dashboard
-- `3100` — optional simulator package
+- `3000` — default main service and web dashboard
+- `3100` — default optional simulator package
+
+The service falls back to a free port if its configured port is already in use
+and writes the address it actually bound to `/run/yunmai-noble/historian.json`
+(`/run/yunmai-noble-simulator/historian.json` for the simulator package). The
+desktop client reads that file automatically; for the web dashboard, use the
+URL printed in the service log or the desktop client's **Open historian**
+action. If the web dashboard is opened from another machine, allow the actual
+port in the firewall (the default is `3000`).
 
 Configuration lives in `/etc/yunmai-noble/`; databases live in
 `/var/lib/yunmai-noble/` and `/var/lib/yunmai-noble-simulator/`.

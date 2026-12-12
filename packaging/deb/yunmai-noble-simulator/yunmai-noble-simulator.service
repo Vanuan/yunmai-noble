@@ -14,6 +14,9 @@ Environment=HOME=/var/lib/yunmai-noble-simulator
 Environment=NODE_ENV=production
 Environment=SUITE_SCALES=simulator
 Environment=SUITE_NODE_ID_PREFIX=sim
+Environment=YUNMAI_RUNTIME_FILE=/run/yunmai-noble-simulator/historian.json
+RuntimeDirectory=yunmai-noble-simulator
+RuntimeDirectoryMode=0755
 WorkingDirectory=/var/lib/yunmai-noble-simulator
 ExecStart=/usr/bin/yunmai-noble --config /etc/yunmai-noble/simulator.toml
 Restart=on-failure

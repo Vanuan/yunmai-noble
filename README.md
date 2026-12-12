@@ -32,7 +32,7 @@ combination of them at once.
 
 ```sh
 bun run lab                                # lab.toml: simulator only
-bun run suite                              # dbus driver, UI at :3000
+bun run suite                              # dbus driver, UI at :3000 by default
 bun run suite --config ./lab.toml          # explicit config file
 SUITE_SCALES=simulator bun run suite       # environment override
 SUITE_SCALES=dbus,simulator bun run suite  # real scale and simulation together
@@ -40,8 +40,10 @@ SUITE_SCALES=dbus,simulator bun run suite  # real scale and simulation together
 
 `lab.toml` is committed for hardware-free development: loopback bind,
 simulator only, and no auto-start or repeat, so each weighing starts from the
-simulator console. Open `http://127.0.0.1:3000/` for the dashboard and
-`http://127.0.0.1:3000/simulator/` for the virtual scale.
+simulator console. The suite prints the dashboard and simulator URLs. It uses
+`:3000` when free; if an installed service already owns that port, it selects a
+free port and publishes it in the runtime file. The desktop client follows that
+file automatically.
 
 ## Configuration
 
@@ -72,10 +74,20 @@ units simple: `HISTORIAN_PORT`, `HISTORIAN_HOST`, `DATABASE_PATH`,
 `bun run historian` and `bun run dev` remain driven by environment variables
 only.
 
+`HISTORIAN_PORT=0` lets the OS pick a free port. If a fixed port is already in
+use, the suite falls back to a free one. In both cases it writes the address it
+actually bound to `$XDG_RUNTIME_DIR/yunmai-noble/historian.json` (or
+`/run/yunmai-noble/historian.json` for the system service). The desktop and
+simulator clients read that file instead of assuming `:3000`, so a busy port
+does not need a config edit. An explicit `--historian` still wins; the packaged
+simulator points discovery at its own runtime file.
+
 ### Runtime driver switching
 
 Drivers can be started and stopped without restarting the suite, so the
 simulator can feed the dashboard next to real hardware:
+
+Use the URL printed by the suite if it selected a fallback port:
 
 ```sh
 curl http://127.0.0.1:3000/api/suite
@@ -150,9 +162,10 @@ portability notes.
 build of Zed's GPUI. It polls the historian for the latest reading, status,
 and history, and selects the active Bluetooth driver from the suite in its
 Settings dialog: simulator, D-Bus, or node bindings (`noble`). The latest
-reading is shown on the same virtual scale platform used by the simulator app,
-so the dashboard mirrors what the user stepped on. When the simulator is
-active, the dialog also launches the separate GPUI virtual-scale app.
+reading is shown on the same photo-based virtual scale platform used by the
+simulator app, so the dashboard mirrors what the user stepped on. When the
+simulator is active, the dialog also launches the separate GPUI virtual-scale
+app.
 
 ```sh
 bun run lab             # historian + simulator
@@ -189,7 +202,7 @@ sudo apt install ./dist/deb/yunmai-noble_0.2.5_amd64.deb \
 | Package | What it installs |
 | --- | --- |
 | `yunmai-noble-full` | Metapackage: the service and the desktop client together, i.e. the normal install |
-| `yunmai-noble` | `/usr/bin/yunmai-noble` with a bundled Bun, the app sources under `/usr/lib/yunmai-noble`, `yunmai-noble.service` on port 3000, and `/etc/yunmai-noble/config.toml`; no GUI dependencies |
+| `yunmai-noble` | `/usr/bin/yunmai-noble` with a bundled Bun, the app sources under `/usr/lib/yunmai-noble`, `yunmai-noble.service` (port 3000 by default), and `/etc/yunmai-noble/config.toml`; no GUI dependencies |
 | `yunmai-noble-desktop` | `/usr/bin/yunmai-noble-desktop` with a menu entry and driver picker, plus `/usr/bin/yunmai-noble-simulator-ui`; talks to the service over HTTP and can target a remote host |
 | `yunmai-noble-simulator` | Optional parallel demo: `yunmai-noble-simulator.service` on port 3100, `/etc/yunmai-noble/simulator.toml`, and a simulator menu entry; depends on the main package and shares its runtime |
 
@@ -251,6 +264,7 @@ packages/ui         React/Vite/Tailwind dashboard and simulator app
 apps/desktop        Rust/GPUI desktop client
 apps/simulator      Rust/GPUI virtual-scale control app
 crates/ui-kit       Shared GPUI scale platform and visual primitives
+crates/discovery    Runtime historian address discovery for the clients
 packaging/deb       Debian package build and assets
 docs/               screenshots
 lab.toml            simulator-only development config

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 
 import type { Measurement } from "../src/api";
 import {
-  chartPath,
   formatWeight,
+  groupMeasurements,
   measurementKey,
   mergeMeasurement,
 } from "../src/lib/format";
@@ -79,14 +79,39 @@ test("keeps the merged history capped at 100 readings", () => {
   assert.equal(merged[0].id, 100);
 });
 
-test("renders an empty chart for no values", () => {
-  assert.equal(chartPath([]), "");
+test("groups repeated readings within the five-minute window", () => {
+  const readings = [
+    measurement({ id: 3, scaleDate: "2026-11-01T10:01:00.000Z" }),
+    measurement({ id: 2, scaleDate: "2026-11-01T10:00:30.000Z" }),
+    measurement({ id: 1, scaleDate: "2026-11-01T10:00:00.000Z" }),
+  ];
+
+  const groups = groupMeasurements(readings);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].count, 3);
+  assert.equal(groups[0].newest.id, 3);
+  assert.equal(groups[0].oldest.id, 1);
 });
 
-test("renders a flat line for a single value", () => {
-  assert.equal(chartPath([70]), "M12.00,90.00");
+test("does not group different weights or distant readings", () => {
+  assert.equal(
+    groupMeasurements([
+      measurement({ id: 2, scaleDate: "2026-11-01T10:00:00.000Z" }),
+      measurement({
+        id: 1,
+        scaleDate: "2026-11-01T10:01:00.000Z",
+        weightKg: 74.2,
+      }),
+    ]).length,
+    2
+  );
+
+  assert.equal(
+    groupMeasurements([
+      measurement({ id: 2, scaleDate: "2026-11-02T10:00:00.000Z" }),
+      measurement({ id: 1, scaleDate: "2026-11-01T10:00:00.000Z" }),
+    ]).length,
+    2
+  );
 });
 
-test("maps values across the full chart box", () => {
-  assert.equal(chartPath([70, 71]), "M12.00,168.00 L588.00,12.00");
-});

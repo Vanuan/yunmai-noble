@@ -1,8 +1,9 @@
 # Yunmai Noble simulator UI
 
 A standalone GPUI control surface for the virtual scale. It uses the shared
-physical platform from `crates/ui-kit` (also shown by the main dashboard) and
-drives the **simulator driver** through the suite's existing control API:
+photo-based physical platform from `crates/ui-kit` (also shown by the main
+dashboard) and drives the **simulator driver** through the suite's existing
+control API:
 
 - `GET /api/suite/simulator`
 - `POST /api/suite/simulator/{power,start,stop,weight,user,unit,history}`
@@ -23,6 +24,10 @@ bun run simulator-ui
 # another historian
 cargo run -p yunmai-noble-simulator-ui -- --historian http://pi.local:3000
 ```
+
+Without an explicit `--historian`, the app reads the suite's runtime file and
+probes the advertised address, just like the main desktop client. A runtime
+file, when present, takes precedence over the `YUNMAI_HISTORIAN_URL` fallback.
 
 The main desktop app opens it from **Settings → Open simulator** when the
 Simulator driver is selected. `bun run desktop` builds this binary before

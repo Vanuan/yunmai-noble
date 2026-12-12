@@ -3,6 +3,9 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 
+const historianUrl =
+  process.env.YUNMAI_HISTORIAN_URL ?? "http://127.0.0.1:3000";
+
 export default defineConfig({
   plugins: [tailwindcss()],
   build: {
@@ -18,8 +21,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/api": "http://127.0.0.1:3000",
-      "/health": "http://127.0.0.1:3000",
+      "/api": historianUrl,
+      "/health": historianUrl,
     },
   },
 });

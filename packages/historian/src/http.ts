@@ -265,21 +265,42 @@ export function startHttpServer(options: HttpServerOptions): Server<undefined> {
     return errorResponse(404, "not_found", "Not found", corsOrigin);
   }
 
-  return Bun.serve({
-    hostname: options.host,
-    port: options.port,
-    async fetch(request, server) {
-      try {
-        return await handle(request, server);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        logger.error(`historian: request failed: ${message}`);
+  function listen(port: number): Server<undefined> {
+    return Bun.serve({
+      hostname: options.host,
+      port,
+      async fetch(request, server) {
+        try {
+          return await handle(request, server);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          logger.error(`historian: request failed: ${message}`);
+          return errorResponse(500, "internal_error", "Internal server error", corsOrigin);
+        }
+      },
+      error(error) {
+        logger.error(`historian: server error: ${error.message}`);
         return errorResponse(500, "internal_error", "Internal server error", corsOrigin);
-      }
-    },
-    error(error) {
-      logger.error(`historian: server error: ${error.message}`);
-      return errorResponse(500, "internal_error", "Internal server error", corsOrigin);
-    },
-  });
+      },
+    });
+  }
+
+  try {
+    return listen(options.port);
+  } catch (error) {
+    if (options.port !== 0 && isAddressInUse(error)) {
+      logger.error(
+        `historian: port ${options.port} is in use; selecting a free port instead`
+      );
+      return listen(0);
+    }
+    throw error;
+  }
+}
+
+function isAddressInUse(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const code = "code" in error ? String(error.code) : "";
+  const message = "message" in error ? String(error.message) : "";
+  return code === "EADDRINUSE" || message.includes("EADDRINUSE");
 }

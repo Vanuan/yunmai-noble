@@ -878,6 +878,7 @@ impl Dashboard {
         let details = if let Some(reading) = live {
             latest_details(
                 "Live reading",
+                None,
                 vec![
                     detail_row("Status", "weighing".to_string()),
                     detail_row("Measured", format_timestamp(&reading.measured_at)),
@@ -916,13 +917,21 @@ impl Dashboard {
                             .unwrap_or_else(|| "-".to_string()),
                     ));
 
-                    latest_details("Latest reading", rows)
+                    let tag = if body_composition {
+                        Some(("BIA", AMBER))
+                    } else {
+                        Some(("non-BIA", MUTED))
+                    };
+                    latest_details("Latest reading", tag, rows)
                 }
                 None => empty_latest_details(self.loading),
             }
         };
 
         div()
+            .w_full()
+            .max_w(px(740.))
+            .mx_auto()
             .rounded_2xl()
             .border_1()
             .border_color(rgb(BORDER))
@@ -1069,9 +1078,7 @@ impl Dashboard {
             .as_ref()
             .map(|snapshot| snapshot.measurements.as_slice())
             .unwrap_or(&[]);
-        let chart = crate::chart::weight_trend(measurements, AMBER, BORDER, 180.)?;
-        let oldest = measurements.last()?;
-        let newest = measurements.first()?;
+        let chart = crate::chart::weight_trend(measurements, AMBER, BORDER, MUTED, 180.)?;
         let min = measurements
             .iter()
             .map(|measurement| measurement.weight_kg)
@@ -1105,16 +1112,7 @@ impl Dashboard {
                                 .child(format_weight_range(min, max)),
                         ),
                 )
-                .child(chart)
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .text_xs()
-                        .text_color(rgb(MUTED))
-                        .child(format_timestamp(&oldest.scale_date))
-                        .child(format_timestamp(&newest.scale_date)),
-                ),
+                .child(chart),
         )
     }
 
@@ -1648,7 +1646,7 @@ fn badge(label: impl Into<SharedString>, tone: u32) -> Div {
 
 /// Label/value line for the latest-reading details.
 /// The value column of the scale card: a heading plus one row per field.
-fn latest_details(title: &'static str, rows: Vec<Div>) -> Div {
+fn latest_details(title: &'static str, tag: Option<(&'static str, u32)>, rows: Vec<Div>) -> Div {
     div()
         .flex_1()
         .min_w(px(0.))
@@ -1656,7 +1654,15 @@ fn latest_details(title: &'static str, rows: Vec<Div>) -> Div {
         .flex_col()
         .justify_center()
         .gap_3()
-        .child(div().text_sm().text_color(rgb(MUTED)).child(title))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .child(div().text_sm().text_color(rgb(MUTED)).child(title))
+                .children(tag.map(|(label, tone)| badge(label, tone))),
+        )
         .child(
             div()
                 .w_full()

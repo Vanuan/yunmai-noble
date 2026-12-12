@@ -35,21 +35,46 @@ impl Autostart {
     }
 }
 
+pub struct Resolution {
+    pub url: String,
+    pub message: String,
+}
+
 /// Best-effort startup preflight. It never prevents the window from opening;
-/// the dashboard shows the offline state if the historian stays down.
-pub fn preflight(url: &str, mode: Autostart) -> String {
-    if probe(url) {
-        return format!("historian reachable at {url}");
+/// the dashboard shows the offline state if the historian stays down. When the
+/// caller did not pass an explicit URL, a published runtime file wins over the
+/// default port so an auto-selected port still reaches the desktop.
+pub fn resolve(requested: &str, explicit: bool, mode: Autostart) -> Resolution {
+    if !explicit {
+        if let Some(url) = discover() {
+            return Resolution {
+                message: format!("historian discovered at {url}"),
+                url,
+            };
+        }
+    }
+
+    if probe(requested) {
+        return Resolution {
+            url: requested.to_string(),
+            message: format!("historian reachable at {requested}"),
+        };
     }
 
     if mode == Autostart::None {
-        return format!("historian unreachable at {url}; autostart disabled");
+        return Resolution {
+            url: requested.to_string(),
+            message: format!("historian unreachable at {requested}; autostart disabled"),
+        };
     }
 
-    if !is_loopback_url(url) {
-        return format!(
-            "historian unreachable at {url}; not starting a local service for a remote host"
-        );
+    if !is_loopback_url(requested) {
+        return Resolution {
+            url: requested.to_string(),
+            message: format!(
+                "historian unreachable at {requested}; not starting a local service for a remote host"
+            ),
+        };
     }
 
     let started = match mode {
@@ -66,17 +91,42 @@ pub fn preflight(url: &str, mode: Autostart) -> String {
     };
 
     if !started {
-        return format!("historian unreachable at {url}; could not start a service");
+        return Resolution {
+            url: requested.to_string(),
+            message: format!("historian unreachable at {requested}; could not start a service"),
+        };
     }
 
     for _ in 0..30 {
         std::thread::sleep(Duration::from_millis(200));
-        if probe(url) {
-            return format!("started historian; reachable at {url}");
+
+        if !explicit {
+            if let Some(url) = discover() {
+                return Resolution {
+                    message: format!("started historian; reachable at {url}"),
+                    url,
+                };
+            }
+        }
+
+        if probe(requested) {
+            return Resolution {
+                url: requested.to_string(),
+                message: format!("started historian; reachable at {requested}"),
+            };
         }
     }
 
-    format!("started historian but {url} is still unreachable")
+    Resolution {
+        url: requested.to_string(),
+        message: format!("started historian but {requested} is still unreachable"),
+    }
+}
+
+fn discover() -> Option<String> {
+    yunmai_noble_discovery::runtime_urls()
+        .into_iter()
+        .find(|url| probe(url))
 }
 
 fn probe(url: &str) -> bool {

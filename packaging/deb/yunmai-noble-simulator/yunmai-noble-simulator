@@ -5,7 +5,8 @@
 set -e
 
 : "${YUNMAI_HISTORIAN_URL:=http://127.0.0.1:3100}"
+: "${YUNMAI_RUNTIME_FILE:=/run/yunmai-noble-simulator/historian.json}"
 : "${YUNMAI_SERVICE:=yunmai-noble-simulator.service}"
-export YUNMAI_HISTORIAN_URL YUNMAI_SERVICE
+export YUNMAI_HISTORIAN_URL YUNMAI_RUNTIME_FILE YUNMAI_SERVICE
 
 exec yunmai-noble-desktop "$@"

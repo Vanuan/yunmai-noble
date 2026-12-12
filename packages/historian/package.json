@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/app.ts",
     "./config": "./src/config.ts",
-    "./logger": "./src/logger.ts"
+    "./logger": "./src/logger.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
     "start": "bun run src/main.ts",

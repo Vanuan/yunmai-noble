@@ -44,6 +44,10 @@ impl SimulatorClient {
         Self { base_url, agent }
     }
 
+    pub fn reachable(&self) -> bool {
+        self.state().is_ok()
+    }
+
     /// A stopped or missing simulator driver answers 409; treat that as an
     /// empty state rather than an error.
     pub fn state(&self) -> Result<Option<SimulatorState>, String> {

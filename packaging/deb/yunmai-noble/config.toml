@@ -8,6 +8,8 @@
 
 [historian]
 host = "0.0.0.0"
+# If this port is busy, the service selects a free one and publishes the actual
+# URL to /run/yunmai-noble/historian.json for the desktop client.
 port = 3000
 database_path = "/var/lib/yunmai-noble/historian.sqlite"
 

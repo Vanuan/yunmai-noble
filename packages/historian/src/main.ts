@@ -1,6 +1,7 @@
 import { startHistorian, type HistorianApp } from "./app";
 import { loadConfig, type HistorianConfig } from "./config";
 import { consoleLogger } from "./logger";
+import { removeRuntimeFile, runtimeFilePath, writeRuntimeFile } from "./runtime";
 
 let shuttingDown = false;
 
@@ -27,9 +28,31 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  consoleLogger.log(
-    `historian: listening on http://${config.host}:${app.server.port}`
-  );
+  const port = app.server.port;
+  if (port === undefined) {
+    throw new Error("historian did not report its bound port");
+  }
+  const displayHost =
+    config.host === "0.0.0.0" || config.host === "::" ? "127.0.0.1" : config.host;
+  const runtimeFile = runtimeFilePath();
+  try {
+    writeRuntimeFile(runtimeFile, {
+      url: `http://${displayHost}:${port}`,
+      host: displayHost,
+      port,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      config: null,
+    });
+  } catch (error) {
+    consoleLogger.error(
+      `historian: could not write ${runtimeFile}: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+
+  consoleLogger.log(`historian: listening on http://${displayHost}:${port}`);
   consoleLogger.log(
     config.upstreamUrls.length > 0
       ? `historian: upstreams ${config.upstreamUrls.join(", ")}`
@@ -41,6 +64,11 @@ async function main(): Promise<void> {
     shuttingDown = true;
     consoleLogger.log(`historian: stopping (${signal})`);
     await app.close();
+    try {
+      removeRuntimeFile(runtimeFile);
+    } catch {
+      // The file may already be gone, or the runtime directory may be read-only.
+    }
     process.exit(0);
   };
 

@@ -2,7 +2,8 @@ import { z } from "zod";
 
 const EnvSchema = z.object({
   HISTORIAN_HOST: z.string().default("0.0.0.0"),
-  HISTORIAN_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  // 0 lets the OS pick a free port; the suite publishes the actual port.
+  HISTORIAN_PORT: z.coerce.number().int().min(0).max(65535).default(3000),
   DATABASE_PATH: z.string().default("/data/historian.sqlite"),
   YUNMAI_WS_URL: z.string().optional(),
   YUNMAI_WS_URLS: z.string().optional(),

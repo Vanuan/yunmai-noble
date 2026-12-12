@@ -2,6 +2,11 @@
 import { startHistorian, type HistorianApp } from "@yunmai-noble/historian";
 import { loadConfig } from "@yunmai-noble/historian/config";
 import { consoleLogger } from "@yunmai-noble/historian/logger";
+import {
+  removeRuntimeFile,
+  runtimeFilePath,
+  writeRuntimeFile,
+} from "@yunmai-noble/historian/runtime";
 
 import { loadSuiteConfig } from "./config";
 import { loadConfigFile, parseConfigArg } from "./config-file";
@@ -39,6 +44,32 @@ async function main(): Promise<void> {
       }),
   });
 
+  const port = app.server.port;
+  if (port === undefined) {
+    throw new Error("historian did not report its bound port");
+  }
+  const displayHost =
+    historianConfig.host === "0.0.0.0" || historianConfig.host === "::"
+      ? "127.0.0.1"
+      : historianConfig.host;
+  const runtimeFile = runtimeFilePath();
+  try {
+    writeRuntimeFile(runtimeFile, {
+      url: `http://${displayHost}:${port}`,
+      host: displayHost,
+      port,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      config: configFile.path ?? null,
+    });
+  } catch (error) {
+    consoleLogger.error(
+      `suite: could not write ${runtimeFile}: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+
   supervisor = new DriverSupervisor({
     config: suiteConfig,
     env: configFile.env,
@@ -71,6 +102,11 @@ async function main(): Promise<void> {
     consoleLogger.log(`suite: stopping (${signal})`);
     await supervisor.stopAll();
     await app.close();
+    try {
+      removeRuntimeFile(runtimeFile);
+    } catch {
+      // The file may already be gone, or the runtime directory may be read-only.
+    }
     process.exit(0);
   };
 
@@ -84,17 +120,8 @@ async function main(): Promise<void> {
     void shutdown("SIGHUP");
   });
 
-  const displayHost =
-    historianConfig.host === "0.0.0.0" || historianConfig.host === "::"
-      ? "127.0.0.1"
-      : historianConfig.host;
-
-  consoleLogger.log(
-    `suite: dashboard http://${displayHost}:${app.server.port}/`
-  );
-  consoleLogger.log(
-    `suite: simulator http://${displayHost}:${app.server.port}/simulator/`
-  );
+  consoleLogger.log(`suite: dashboard http://${displayHost}:${port}/`);
+  consoleLogger.log(`suite: simulator http://${displayHost}:${port}/simulator/`);
   consoleLogger.log(
     `suite: drivers ${suiteConfig.drivers.join(", ") || "none"}; ` +
       `control at /api/suite`

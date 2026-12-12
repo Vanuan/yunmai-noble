@@ -7,28 +7,42 @@ use gpui::{
 };
 use gpui_platform::application;
 
+use crate::api::SimulatorClient;
 use crate::app::SimulatorApp;
 use yunmai_noble_ui_kit::window_icon;
 
 actions!(yunmai_noble_simulator, [Quit]);
 
-fn historian_url() -> String {
+fn historian_url() -> (String, bool) {
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
         if argument == "--historian" {
             if let Some(url) = args.next() {
-                return url;
+                return (url, true);
             }
         } else if let Some(url) = argument.strip_prefix("--historian=") {
-            return url.to_string();
+            return (url.to_string(), true);
         }
     }
 
-    std::env::var("YUNMAI_HISTORIAN_URL").unwrap_or_else(|_| "http://127.0.0.1:3000".to_string())
+    if let Ok(url) = std::env::var("YUNMAI_HISTORIAN_URL") {
+        let explicit = std::env::var_os("YUNMAI_RUNTIME_FILE").is_none();
+        return (url, explicit);
+    }
+
+    ("http://127.0.0.1:3000".to_string(), false)
 }
 
 fn main() {
-    let historian_url = historian_url();
+    let (requested_url, explicit) = historian_url();
+    let historian_url = if explicit {
+        requested_url
+    } else {
+        yunmai_noble_discovery::runtime_urls()
+            .into_iter()
+            .find(|url| SimulatorClient::new(url.clone()).reachable())
+            .unwrap_or(requested_url)
+    };
 
     application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(760.), px(880.)), cx);
